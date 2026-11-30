@@ -95,16 +95,18 @@ backup_activation() {
         "$(uname)"/"$(uname -m)"/sshpass -p alpine scp -p -P2222 -o StrictHostKeyChecking=no root@127.0.0.1:/mnt2/wireless/Library/Preferences/com.apple.commcenter.plist . > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Darwin' ]; then
             /usr/bin/plutil -convert xml1 com.apple.commcenter.plist > /dev/null 2>&1 || true
-        else
+        elif command -v plistutil > /dev/null 2>&1; then
             plistutil -i com.apple.commcenter.plist -o com.apple.commcenter.plist > /dev/null 2>&1 || true
+        else
+            :
         fi
-        cdma_network_phone_number=$(grep -A1 '<key>CDMANetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-        network_phone_number=$(grep -A1 '<key>NetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-        phone_number=$(grep -A1 '<key>PhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-        sim_phone_number=$(grep -A1 '<key>SIMPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+        cdma_network_phone_number=$(grep -A1 '<key>CDMANetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | cut -c 10- | rev | cut -c 10- | rev)
+        network_phone_number=$(grep -A1 '<key>NetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | cut -c 10- | rev | cut -c 10- | rev)
+        phone_number=$(grep -A1 '<key>PhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | cut -c 10- | rev | cut -c 10- | rev)
+        sim_phone_number=$(grep -A1 '<key>SIMPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | cut -c 10- | rev | cut -c 10- | rev)
         rm -f com.apple.commcenter.plist
         if [ -n "$cdma_network_phone_number" ] || [ -n "$network_phone_number" ] || [ -n "$phone_number" ] || [ -n "$sim_phone_number" ]; then
-            echo_text "Possible Phone Number(s): "+$phone_number" "$network_phone_number" "$sim_phone_number" "$cdma_network_phone_number""
+            echo_text "Possible Phone Number(s): `if [ -n "$phone_number" ]; then echo "+$phone_number"; fi` `if [ -n "$network_phone_number" ]; then echo "$network_phone_number"; fi` `if [ -n "$sim_phone_number" ]; then echo "$sim_phone_number"; fi` `if [ -n "$cdma_network_phone_number" ]; then echo "$cdma_network_phone_number"; fi`"
         fi
     fi
     
@@ -479,23 +481,21 @@ boot_ramdisk() {
     check=$("$(uname)"/"$(uname -m)"/irecovery -q | grep CPID | sed 's/CPID: //')
     replace=$("$(uname)"/"$(uname -m)"/irecovery -q | grep MODEL | sed 's/MODEL: //')
     
-    if [ ! -e saved/sshramdisk/iBSS.img4 ] || [ ! -e saved/sshramdisk/iBEC.img4 ] || [ ! -e saved/sshramdisk/kernelcache.img4 ] || [ ! -e saved/sshramdisk/devicetree.img4 ] || [ ! -e saved/sshramdisk/ramdisk.img4 ]; then
+    if [ ! -e saved/sshramdisk/"$replace"/iBSS.img4 ] || [ ! -e saved/sshramdisk/"$replace"/iBEC.img4 ] || [ ! -e saved/sshramdisk/"$replace"/kernelcache.img4 ] || [ ! -e saved/sshramdisk/"$replace"/devicetree.img4 ] || [ ! -e saved/sshramdisk/"$replace"/ramdisk.img4 ]; then
         echo_error "Ramdisk incomplete, please re-create ramdisk"; exit
     fi
     if [ ! -e saved/sshramdisk/"$replace" ]; then
-        echo_error "Ramdisk model does not match device model, please re-create ramdisk"; exit
+        echo_error "Ramdisk for "$replace" does not exist, please create ramdisk first"; exit
     fi
-    ramdisk_major_version=$(cat saved/sshramdisk/version | cut -d. -f1)
-    echo_text "Ramdisk Version: "$(cat saved/sshramdisk/version)""
+    ramdisk_major_version=$(cat saved/sshramdisk/"$replace"/version | cut -d. -f1)
+    echo_text "Ramdisk Version: "$(cat saved/sshramdisk/"$replace"/version)""
     
-    if [ "$check" = '0x8960' ] && [ "$(uname)" = 'Linux' ]; then
-        if [ -z "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
-            echo_warn "Linux and A7 device detected, please use ipwnder_lite to enter pwnDFU mode first, you may continue booting, but pwnDFU process will likely fail"; pause
-            echo_text "gaster pwn"
-            "$(uname)"/"$(uname -m)"/gaster pwn
-        else
-            echo_text "Pwned: "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)""
-        fi
+    if [ "$check" = '0x8960' ] && [ "$(uname)" = 'Linux' ] && [ -z "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
+        echo_warn "Linux and A7 device detected, please use ipwnder_lite to enter pwnDFU mode first, you may continue booting, but pwnDFU process will likely fail"; pause
+        echo_text "gaster pwn"
+        "$(uname)"/"$(uname -m)"/gaster pwn
+    elif [ -n "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
+        echo_text "Pwned: "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)""
     else
         echo_text "gaster pwn"
         "$(uname)"/"$(uname -m)"/gaster pwn
@@ -503,49 +503,64 @@ boot_ramdisk() {
     echo_text "gaster reset"
     "$(uname)"/"$(uname -m)"/gaster reset
     echo_text "irecovery -f iBSS.img4"
-    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/iBSS.img4
-    sleep 5
+    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/iBSS.img4
+    sleep 3
+    if [ "$check" = '0x8010' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8012' ] || [ "$check" = '0x8015' ]; then
+        if ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); then
+            echo_error "Unable to connect to device, unplug and replug device now"
+        fi
+        while ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); do
+            sleep 1
+        done
+    else
+        if ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: DFU' > /dev/null 2>&1); then
+            echo_error "Unable to connect to device, unplug and replug device now"
+        fi
+        while ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: DFU' > /dev/null 2>&1); do
+            sleep 1
+        done
+    fi
     echo_text "irecovery -f iBEC.img4"
-    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/iBEC.img4
+    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/iBEC.img4
     if [ "$check" = '0x8010' ] || [ "$check" = '0x8015' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8012' ]; then
         echo_text "irecovery -c go"
         "$(uname)"/"$(uname -m)"/irecovery -c go
     fi
-    sleep 5
+    sleep 3
     if ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); then
-        echo_error "Unable to find device in recovery mode, unplug and replug device now"
+        echo_error "Unable to connect to device, unplug and replug device now"
     fi
     while ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); do
         sleep 1
     done
-    if [ -s saved/sshramdisk/logo.img4 ]; then
+    if [ -s saved/sshramdisk/"$replace"/logo.img4 ]; then
         echo_text "irecovery -f logo.img4"
-        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/logo.img4
+        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/logo.img4
         echo_text "irecovery -c 'setpicture 0x1'"
         "$(uname)"/"$(uname -m)"/irecovery -c "setpicture 0x1"
     fi
     echo_text "irecovery -f ramdisk.img4"
-    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/ramdisk.img4
+    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/ramdisk.img4
     echo_text "irecovery -c ramdisk"
     "$(uname)"/"$(uname -m)"/irecovery -c ramdisk
-    if [ "$ramdisk_major_version" -ge 16 ] || [ -s saved/sshramdisk/sep-firmware.img4 ]; then
+    if [ "$ramdisk_major_version" -ge 16 ] || [ -s saved/sshramdisk/"$replace"/sep-firmware.img4 ]; then
         echo_text "irecovery -f sep-firmware.img4"
-        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/sep-firmware.img4
+        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/sep-firmware.img4
         echo_text "irecovery -c rsepfirmware"
         "$(uname)"/"$(uname -m)"/irecovery -c rsepfirmware
     fi
     echo_text "irecovery -f devicetree.img4"
-    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/devicetree.img4
+    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/devicetree.img4
     echo_text "irecovery -c devicetree"
     "$(uname)"/"$(uname -m)"/irecovery -c devicetree
-    if [ "$ramdisk_major_version" -ge 12 ] || [ -s saved/sshramdisk/trustcache.img4 ]; then
+    if [ "$ramdisk_major_version" -ge 12 ] || [ -s saved/sshramdisk/"$replace"/trustcache.img4 ]; then
         echo_text "irecovery -f trustcache.img4"
-        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/trustcache.img4
+        "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/trustcache.img4
         echo_text "irecovery -c firmware"
         "$(uname)"/"$(uname -m)"/irecovery -c firmware
     fi
     echo_text "irecovery -f kernelcache.img4"
-    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/kernelcache.img4
+    "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/kernelcache.img4
     echo_text "irecovery -c bootx"
     "$(uname)"/"$(uname -m)"/irecovery -c bootx
 
@@ -582,15 +597,15 @@ create_ramdisk() {
         ipswurl=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'$ramdisk_version'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
     fi
 
-    if [ "$check" = '0x8960' ] && [ "$(uname)" = 'Linux' ]; then
-        if [ -z "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
-            echo_warn "Linux and A7 device detected, please use ipwnder_lite to enter pwnDFU mode first, otherwise boot process will likely fail"; pause
-        fi
+    if [ "$check" = '0x8960' ] && [ "$(uname)" = 'Linux' ] && [ -z "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
+        echo_warn "Linux and A7 device detected, please use ipwnder_lite to enter pwnDFU mode first, otherwise boot process will likely fail"; pause
+    elif [ "$check" = '0x8960' ] || [ -n "$("$(uname)"/"$(uname -m)"/irecovery -q | grep PWND | cut -c 7-)" ]; then
+        :
     else
         "$(uname)"/"$(uname -m)"/gaster pwn
     fi
     
-    rm -rf saved/sshramdisk tmp; mkdir tmp
+    rm -rf saved/sshramdisk/"$replace" tmp; mkdir tmp
     "$(uname)"/"$(uname -m)"/img4tool -e -s resources/shsh/"$check".shsh2 -m tmp/IM4M
     "$(uname)"/"$(uname -m)"/img4 -i resources/bootlogo.im4p -o tmp/logo.img4 -M tmp/IM4M -A -T rlgo
     cd tmp
@@ -743,7 +758,7 @@ create_ramdisk() {
             "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/t2ssh.tar.gz -C /tmp/SSHRD/
             echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
         else
-            if [ "$ramdisk_major_version" -lt 12 ]; then
+            if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
                 ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
                 cd tmp
                 ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
@@ -756,7 +771,12 @@ create_ramdisk() {
             fi
             if [ "$ramdisk_major_version" -eq 7 ] || [ "$ramdisk_major_version" -eq 8 ]; then
                 "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/iram.tar.gz -C /tmp/SSHRD/
-                mkdir -p saved/sshramdisk; touch saved/sshramdisk/device_port_44
+                mv -vf /tmp/SSHRD/usr/local/bin/dropbear.orig /tmp/SSHRD/usr/local/bin/dropbear
+                mv -vf /tmp/SSHRD/usr/local/bin/restored_external /tmp/SSHRD/usr/local/bin/restored_external_orig
+                printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > /tmp/SSHRD/usr/local/bin/restored_external
+                chmod 777 /tmp/SSHRD/usr/local/bin/restored_external
+                chown root:wheel /tmp/SSHRD/usr/local/bin/restored_external
+                cp -vf /tmp/SSHRD/bin/bash /tmp/SSHRD/bin/sh
             else
                 "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/ssh.tar.gz -C /tmp/SSHRD/
             fi
@@ -793,7 +813,7 @@ create_ramdisk() {
             "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/t2ssh.tar
             echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
         else
-            if [ "$ramdisk_major_version" -lt 12 ]; then
+            if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
                 ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
                 cd tmp
                 ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
@@ -810,7 +830,15 @@ create_ramdisk() {
                     gzip -d -k resources/sshtars/iram.tar.gz
                 fi
                 "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/iram.tar
-                mkdir -p saved/sshramdisk; touch saved/sshramdisk/device_port_44
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/dropbear.orig usr/local/bin/dropbear    # Open 22 port on iOS 7-8 ramdisk, method from QwQramdisk
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/restored_external usr/local/bin/restored_external_orig
+                printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > tmp/restored_external
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/restored_external usr/local/bin/restored_external
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 usr/local/bin/restored_external
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chown root:wheel usr/local/bin/restored_external
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg extract bin/bash tmp/bash
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/bash bin/sh
+                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 bin/sh
             elif [ "$ramdisk_major_version" -eq 16 ] && [ "$ramdisk_minor_version" -ge 1 ] || [ "$ramdisk_major_version" -gt 16 ]; then
                 if [ ! -f resources/sshtars/ssh.tar ]; then
                     gzip -d -k resources/sshtars/ssh.tar.gz
@@ -832,10 +860,9 @@ create_ramdisk() {
     else
         "$(uname)"/"$(uname -m)"/img4 -i tmp/ramdisk.dmg -o tmp/ramdisk.img4 -M tmp/IM4M -A -T rdsk
     fi
-    mkdir -p saved/sshramdisk
-    mv tmp/*.img4 saved/sshramdisk
-    echo "$ramdisk_version" > saved/sshramdisk/version
-    touch saved/sshramdisk/"$replace"
+    mkdir -p saved/sshramdisk/"$replace"
+    mv tmp/*.img4 saved/sshramdisk/"$replace"
+    echo "$ramdisk_version" > saved/sshramdisk/"$replace"/version
     rm -rf tmp
     echo_input "Press Enter/Return to boot ramdisk (or press Ctrl+C to cancel)"; read
     boot_ramdisk
@@ -875,12 +902,7 @@ ramdisk_mode_menu() {
                 sudo usbmuxd -pf > /dev/null 2>&1 &
                 sleep .1
             fi
-            if [ -e saved/sshramdisk/device_port_44 ]; then
-                echo_text "If stuck here, unplug and replug device, SSH into device again"
-                "$(uname)"/"$(uname -m)"/iproxy 2222 44 > /dev/null 2>&1 &
-            else
-                "$(uname)"/"$(uname -m)"/iproxy 2222 22 > /dev/null 2>&1 &
-            fi
+            "$(uname)"/"$(uname -m)"/iproxy 2222 22 > /dev/null 2>&1 &
             "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no || true
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
@@ -897,7 +919,7 @@ ramdisk_mode_menu() {
                 sleep .1
             fi
             "$(uname)"/"$(uname -m)"/iproxy 2222 22 > /dev/null 2>&1 &
-            ramdisk_version=$("$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "sw_vers -productVersion")
+            ramdisk_version=$("$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "grep -A1 '<key>ProductVersion</key>' /System/Library/CoreServices/SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/'")
             ramdisk_major_version=${ramdisk_version%%.*}
             if [ "$ramdisk_major_version" -ge 16 ]; then
                 device=rdisk2
@@ -947,7 +969,7 @@ ramdisk_mode_menu() {
             "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "cp -vf /com.apple.springboard.plist /mnt1"
             "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "mv -vf /mnt2/mobile/Library/Preferences/com.apple.springboard.plist /mnt2/mobile/Library/Preferences/com.apple.springboard.plist.bak"
             "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "ln -vs /com.apple.springboard.plist /mnt2/mobile/Library/Preferences/com.apple.springboard.plist"
-            "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "rm -rf /mnt2/mobile/Library/SpringBoard/LockoutStateJournal.plist"
+            "$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "rm -f /mnt2/mobile/Library/SpringBoard/LockoutStateJournal.plist"
             echo_text "Now the device should get unlimited passcode attempts"
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
@@ -1048,7 +1070,7 @@ ramdisk_mode_menu() {
                 sleep .1
             fi
             "$(uname)"/"$(uname -m)"/iproxy 2222 22 > /dev/null 2>&1 &
-            ramdisk_version=$("$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "sw_vers -productVersion")
+            ramdisk_version=$("$(uname)"/"$(uname -m)"/sshpass -p alpine ssh root@127.0.0.1 -p2222 -o StrictHostKeyChecking=no "grep -A1 '<key>ProductVersion</key>' /System/Library/CoreServices/SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/'")
             ramdisk_major_version=${ramdisk_version%%.*}
             if [ "$ramdisk_major_version" -ge 16 ]; then
                 system_partition="/dev/disk1s1"
