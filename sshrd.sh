@@ -505,7 +505,7 @@ boot_ramdisk() {
     echo_text "irecovery -f iBSS.img4"
     "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/iBSS.img4
     sleep 3
-    if [ "$check" = '0x8010' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8012' ] || [ "$check" = '0x8015' ]; then
+    if [ "$check" = '0x8010' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8015' ]; then
         if ! ("$(uname)"/"$(uname -m)"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); then
             echo_error "Unable to connect to device, unplug and replug device now"
         fi
@@ -522,7 +522,7 @@ boot_ramdisk() {
     fi
     echo_text "irecovery -f iBEC.img4"
     "$(uname)"/"$(uname -m)"/irecovery -f saved/sshramdisk/"$replace"/iBEC.img4
-    if [ "$check" = '0x8010' ] || [ "$check" = '0x8015' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8012' ]; then
+    if [ "$check" = '0x8010' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8015' ]; then
         echo_text "irecovery -c go"
         "$(uname)"/"$(uname -m)"/irecovery -c go
     fi
@@ -752,37 +752,30 @@ create_ramdisk() {
             hdiutil attach -mountpoint /tmp/SSHRD tmp/ramdisk_hfs.dmg -owners off
         fi
     
-        if [ "$replace" = 'j42dap' ]; then
-            "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/atvssh.tar.gz -C /tmp/SSHRD/
-        elif [ "$check" = '0x8012' ]; then
-            "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/t2ssh.tar.gz -C /tmp/SSHRD/
-            echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
+        if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
+            ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
+            cd tmp
+            ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
+            ../"$(uname)"/"$(uname -m)"/pzb -g "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" "$ipswurl12"
+            ../"$(uname)"/"$(uname -m)"/img4 -i "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o ramdisk12.dmg
+            hdiutil attach -mountpoint /tmp/12rd ramdisk12.dmg -owners off
+            cp -v /tmp/12rd/usr/lib/libiconv.2.dylib /tmp/12rd/usr/lib/libcharset.1.dylib /tmp/SSHRD/usr/lib/
+            hdiutil detach -force /tmp/12rd
+            cd ..
+        fi
+        if [ "$ramdisk_major_version" -eq 7 ] || [ "$ramdisk_major_version" -eq 8 ]; then
+            "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/iram.tar.gz -C /tmp/SSHRD/
+            mv -vf /tmp/SSHRD/usr/local/bin/dropbear.orig /tmp/SSHRD/usr/local/bin/dropbear
+            mv -vf /tmp/SSHRD/usr/local/bin/restored_external /tmp/SSHRD/usr/local/bin/restored_external_orig
+            printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > /tmp/SSHRD/usr/local/bin/restored_external
+            chmod 777 /tmp/SSHRD/usr/local/bin/restored_external
+            chown root:wheel /tmp/SSHRD/usr/local/bin/restored_external
+            cp -vf /tmp/SSHRD/bin/bash /tmp/SSHRD/bin/sh
         else
-            if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
-                ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
-                cd tmp
-                ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
-                ../"$(uname)"/"$(uname -m)"/pzb -g "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" "$ipswurl12"
-                ../"$(uname)"/"$(uname -m)"/img4 -i "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o ramdisk12.dmg
-                hdiutil attach -mountpoint /tmp/12rd ramdisk12.dmg -owners off
-                cp -v /tmp/12rd/usr/lib/libiconv.2.dylib /tmp/12rd/usr/lib/libcharset.1.dylib /tmp/SSHRD/usr/lib/
-                hdiutil detach -force /tmp/12rd
-                cd ..
-            fi
-            if [ "$ramdisk_major_version" -eq 7 ] || [ "$ramdisk_major_version" -eq 8 ]; then
-                "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/iram.tar.gz -C /tmp/SSHRD/
-                mv -vf /tmp/SSHRD/usr/local/bin/dropbear.orig /tmp/SSHRD/usr/local/bin/dropbear
-                mv -vf /tmp/SSHRD/usr/local/bin/restored_external /tmp/SSHRD/usr/local/bin/restored_external_orig
-                printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > /tmp/SSHRD/usr/local/bin/restored_external
-                chmod 777 /tmp/SSHRD/usr/local/bin/restored_external
-                chown root:wheel /tmp/SSHRD/usr/local/bin/restored_external
-                cp -vf /tmp/SSHRD/bin/bash /tmp/SSHRD/bin/sh
-            else
-                "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/ssh.tar.gz -C /tmp/SSHRD/
-            fi
-            if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then
-                tar -xvf resources/sbplist.tar -C /tmp/SSHRD/
-            fi
+            "$(uname)"/"$(uname -m)"/gtar -x --no-overwrite-dir -f resources/sshtars/ssh.tar.gz -C /tmp/SSHRD/
+        fi
+        if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then
+            tar -xvf resources/sbplist.tar -C /tmp/SSHRD/
         fi
         hdiutil detach -force /tmp/SSHRD
         if [ "$ramdisk_major_version" -eq 16 ] && [ "$ramdisk_minor_version" -ge 1 ] || [ "$ramdisk_major_version" -gt 16 ]; then
@@ -801,58 +794,45 @@ create_ramdisk() {
             "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg grow 200000000
         fi
 
-        if [ "$replace" = 'j42dap' ]; then
-            if [ ! -f resources/sshtars/atvssh.tar ]; then
-                gzip -d -k resources/sshtars/atvssh.tar.gz
+        if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
+            ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
+            cd tmp
+            ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
+            ../"$(uname)"/"$(uname -m)"/pzb -g "$(../"$(uname)"/"$(uname -m)"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" "$ipswurl12"
+            ../"$(uname)"/"$(uname -m)"/img4 -i "$(../"$(uname)"/"$(uname -m)"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o ramdisk12.dmg
+            ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk12.dmg extract usr/lib/libcharset.1.dylib libcharset.1.dylib
+            ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk12.dmg extract usr/lib/libiconv.2.dylib libiconv.2.dylib
+            ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk.dmg add libiconv.2.dylib usr/lib/libiconv.2.dylib
+            ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk.dmg add libcharset.1.dylib usr/lib/libcharset.1.dylib
+            cd ..
+        fi
+        if [ "$ramdisk_major_version" -eq 7 ] || [ "$ramdisk_major_version" -eq 8 ]; then
+            if [ ! -f resources/sshtars/iram.tar ]; then
+                gzip -d -k resources/sshtars/iram.tar.gz
             fi
-            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/atvssh.tar
-        elif [ "$check" = '0x8012' ]; then
-            if [ ! -f resources/sshtars/t2ssh.tar ]; then
-                gzip -d -k resources/sshtars/t2ssh.tar.gz
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/iram.tar
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/dropbear.orig usr/local/bin/dropbear    # Open 22 port on iOS 7-8 ramdisk, method from QwQramdisk
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/restored_external usr/local/bin/restored_external_orig
+            printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > tmp/restored_external
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/restored_external usr/local/bin/restored_external
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 usr/local/bin/restored_external
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chown root:wheel usr/local/bin/restored_external
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg extract bin/bash tmp/bash
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/bash bin/sh
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 bin/sh
+        elif [ "$ramdisk_major_version" -eq 16 ] && [ "$ramdisk_minor_version" -ge 1 ] || [ "$ramdisk_major_version" -gt 16 ]; then
+            if [ ! -f resources/sshtars/ssh.tar ]; then
+                gzip -d -k resources/sshtars/ssh.tar.gz
             fi
-            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/t2ssh.tar
-            echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
+            "$(uname)"/"$(uname -m)"/apfs-tool tmp/ramdisk.dmg untar resources/sshtars/ssh.tar
         else
-            if [ "$ramdisk_major_version" -ge 9 ] && [ "$ramdisk_major_version" -lt 12 ]; then
-                ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$(uname)"/"$(uname -m)"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$(uname)"/"$(uname -m)"/jq -s '.[0] | .url' --raw-output)
-                cd tmp
-                ../"$(uname)"/"$(uname -m)"/pzb -g BuildManifest.plist "$ipswurl12"
-                ../"$(uname)"/"$(uname -m)"/pzb -g "$(../"$(uname)"/"$(uname -m)"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" "$ipswurl12"
-                ../"$(uname)"/"$(uname -m)"/img4 -i "$(../"$(uname)"/"$(uname -m)"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o ramdisk12.dmg
-                ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk12.dmg extract usr/lib/libcharset.1.dylib libcharset.1.dylib
-                ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk12.dmg extract usr/lib/libiconv.2.dylib libiconv.2.dylib
-                ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk.dmg add libiconv.2.dylib usr/lib/libiconv.2.dylib
-                ../"$(uname)"/"$(uname -m)"/hfsplus ramdisk.dmg add libcharset.1.dylib usr/lib/libcharset.1.dylib
-                cd ..
+            if [ ! -f resources/sshtars/ssh.tar ]; then
+                gzip -d -k resources/sshtars/ssh.tar.gz
             fi
-            if [ "$ramdisk_major_version" -eq 7 ] || [ "$ramdisk_major_version" -eq 8 ]; then
-                if [ ! -f resources/sshtars/iram.tar ]; then
-                    gzip -d -k resources/sshtars/iram.tar.gz
-                fi
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/iram.tar
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/dropbear.orig usr/local/bin/dropbear    # Open 22 port on iOS 7-8 ramdisk, method from QwQramdisk
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg mv usr/local/bin/restored_external usr/local/bin/restored_external_orig
-                printf '#!/bin/bash\nexport PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin\nexec >/dev/console 2>&1\n/usr/local/bin/dropbear -E & exec /usr/local/bin/restored_external_orig' > tmp/restored_external
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/restored_external usr/local/bin/restored_external
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 usr/local/bin/restored_external
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chown root:wheel usr/local/bin/restored_external
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg extract bin/bash tmp/bash
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg add tmp/bash bin/sh
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg chmod 777 bin/sh
-            elif [ "$ramdisk_major_version" -eq 16 ] && [ "$ramdisk_minor_version" -ge 1 ] || [ "$ramdisk_major_version" -gt 16 ]; then
-                if [ ! -f resources/sshtars/ssh.tar ]; then
-                    gzip -d -k resources/sshtars/ssh.tar.gz
-                fi
-                "$(uname)"/"$(uname -m)"/apfs-tool tmp/ramdisk.dmg untar resources/sshtars/ssh.tar
-            else
-                if [ ! -f resources/sshtars/ssh.tar ]; then
-                    gzip -d -k resources/sshtars/ssh.tar.gz
-                fi
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/ssh.tar
-            fi
-            if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then
-                "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sbplist.tar
-            fi
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sshtars/ssh.tar
+        fi
+        if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then
+            "$(uname)"/"$(uname -m)"/hfsplus tmp/ramdisk.dmg untar resources/sbplist.tar
         fi
     fi
     if [ "$(uname)" = 'Darwin' ] && ([ "$ramdisk_major_version" -eq 16 ] && [ "$ramdisk_minor_version" -ge 1 ] || [ "$ramdisk_major_version" -gt 16 ]); then
